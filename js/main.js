@@ -72,7 +72,7 @@
     if (best) platform.submitScore(wave);
     flow.lastShareWave = wave;
     ui.results({
-      wave: wave, kills: r.kills, time: r.time, level: P.level, pearls: earned, best: best,
+      wave: wave, kills: r.kills, time: r.time, level: P.level, pearls: earned, best: best, died: r.over,
       unlocks: unlocks, questNotes: notes.slice(0, 4)
     });
     audio.sfx('lose'); audio.intensity(0);
@@ -113,6 +113,8 @@
     else ui.banner(t('wave', n), zone >= 0 ? t('zone' + zone) : '', false, 2000);
   };
   game.cb.waveClear = function (n, bonus, clean) { if (clean) ui.banner(t('waveClear'), t('bonus', bonus), false, 2200); };
+  game.cb.surround = function () { ui.hint(t('surroundWarn'), 3000); };
+  game.cb.bossFury = function () { ui.banner(t('bossFury'), '', true, 2000); };
   game.cb.zoneClear = function (zone, nextZone) {
     var s = G.save, unlocks = [];
     if (game.run) game.run.clearedZone = Math.max(game.run.clearedZone, zone);
@@ -166,6 +168,7 @@
   on('btnHeroesBack', function () { setState('menu'); });
   on('btnQuestsBack', function () { setState('menu'); });
   on('btnZonesBack', function () { setState('menu'); });
+  on('btnZonesShop', function () { flow.shopBack = 'zones'; setState('shop'); });
   on('btnHelpBack', function () { setState(flow.helpBack); });
   on('btnSfx', function () { toggle('sfx'); }); on('btnSfx2', function () { toggle('sfx'); });
   on('btnMusic', function () { toggle('music'); }); on('btnMusic2', function () { toggle('music'); });

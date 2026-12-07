@@ -137,7 +137,7 @@
       case 'endless': return st.endless || 0;
       case 'allMeta': {
         var m = s.meta || {}, ok = 1, k;
-        for (k in m) if ((m[k] || 0) < 5) ok = 0;
+        for (k in m) if ((m[k] || 0) < G.META_COST.length) ok = 0;
         return ok;
       }
       default: return 0;
@@ -255,15 +255,26 @@
     return unlocks;
   };
 
+  /* Сила — сумма уровней постоянных улучшений; по ней подсказываем, готов ли игрок к зоне. */
+  var ZONE_REC = [0, 6, 15, 25];
+  Pr.power = function (s) {
+    var i, sum = 0;
+    for (i = 0; i < G.META.length; i++) sum += s.meta[G.META[i].id] || 0;
+    return sum;
+  };
+  Pr.zoneRec = function (z) { return ZONE_REC[z] || 0; };
+
   Pr.nextGoal = function (s) {
-    var i, m, lv, cost, name;
+    var i, m, lv, cost, best = null, bestLv = 99;
+    // самое дешёвое улучшение: игрок видит близкую цель, а не десять уровней одной характеристики подряд
     for (i = 0; i < G.META.length; i++) {
       m = G.META[i];
       lv = s.meta[m.id] || 0;
-      if (lv < G.META_COST.length) {
-        cost = G.META_COST[lv];
-        return { kind: 'meta', id: m.id, cost: cost, need: Math.max(0, cost - Math.floor(s.pearls)), nameKey: 'm_' + m.id, lv: lv + 1 };
-      }
+      if (lv < G.META_COST.length && lv < bestLv) { best = m; bestLv = lv; }
+    }
+    if (best) {
+      cost = G.META_COST[bestLv];
+      return { kind: 'meta', id: best.id, cost: cost, need: Math.max(0, cost - Math.floor(s.pearls)), nameKey: 'm_' + best.id, lv: bestLv + 1 };
     }
     if (!s.heroes.bronya) return { kind: 'hero', id: 'bronya', cost: G.HEROES.bronya.price, need: Math.max(0, G.HEROES.bronya.price - Math.floor(s.pearls)), nameKey: 'h_bronya' };
     if (!s.heroes.iskra) return { kind: 'hero', id: 'iskra', cost: G.HEROES.iskra.price, need: Math.max(0, G.HEROES.iskra.price - Math.floor(s.pearls)), nameKey: 'h_iskra' };

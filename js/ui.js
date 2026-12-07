@@ -101,16 +101,19 @@
   };
 
   ui.buildZones = function () {
-    var list = $('zoneList'), s = G.save, maxZ = s.zone || 0, i, card, bonus, unlocked;
+    var list = $('zoneList'), s = G.save, maxZ = s.zone || 0, i, card, bonus, unlocked, power, rec;
     list.innerHTML = '';
+    power = G.progress.power(s);
     for (i = 0; i <= 3; i++) {
       unlocked = i <= maxZ;
       bonus = G.progress ? Math.round(G.progress.zoneBonus(i) * 100) : 0;
+      rec = G.progress.zoneRec(i);
       card = el('button', 'zone-card' + (unlocked ? '' : ' locked') + (i === 0 ? ' cur' : ''));
       card.appendChild(A.icon('zone', 96));
       var txt = el('div', 'zt');
       txt.appendChild(el('h3', '', t('zone' + i)));
       txt.appendChild(el('p', '', unlocked ? (bonus ? t('zoneBonus', bonus) : t('zoneBonus0')) : t('zoneLocked')));
+      if (rec > 0) txt.appendChild(el('p', 'zpow' + (power < rec ? ' weak' : ''), t('zonePower', power, rec)));
       card.appendChild(txt);
       if (unlocked) {
         (function (z) {
@@ -124,6 +127,7 @@
   ui.buildShop = function () {
     var list = $('shopList'), s = G.save, keep = list.scrollTop;
     list.innerHTML = '';
+    $('shopPower').textContent = t('powerLbl', G.progress.power(s));
     G.META.forEach(function (m) {
       var lv = s.meta[m.id] || 0, max = G.META_COST.length, cost = G.META_COST[lv];
       var row = el('div', 'item'), info = el('div', 'info'), pips = el('div', 'pips'), i, b;
@@ -372,6 +376,7 @@
       quests.appendChild(el('div', 'res-h', t('questsDone')));
       for (i = 0; i < d.questNotes.length; i++) quests.appendChild(el('div', '', d.questNotes[i]));
     }
+    $('resTip').textContent = d.died ? t('tipDeath') : '';
     goalEl.innerHTML = '';
     goal = G.progress && G.progress.nextGoal(G.save);
     if (goal) {

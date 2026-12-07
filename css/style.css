@@ -128,6 +128,8 @@ h2.glow { color: #fff6b0; text-shadow: 0 0 1.2rem rgba(255, 220, 110, 0.75); }
 .zone-card canvas { width: 2.8rem; height: 2.8rem; margin-right: 0.6rem; flex: 0 0 auto; }
 .zone-card h3 { font-size: 1.05rem; font-weight: 800; }
 .zone-card p { font-size: 0.88rem; color: #9fd3ea; }
+.zone-card p.zpow { color: #8fffb5; font-weight: 700; }
+.zone-card p.zpow.weak { color: #ff9aa6; }
 .zone-card.locked { opacity: 0.45; filter: grayscale(0.6); }
 .zone-card:not(.locked):hover { transform: translateY(-0.15rem); }
 .sec-title { text-align: left; font-size: 1.05rem; color: #8feaff; margin: 0.4rem 0 0.3rem; }
@@ -137,6 +139,9 @@ h2.glow { color: #fff6b0; text-shadow: 0 0 1.2rem rgba(255, 220, 110, 0.75); }
 .res-list { text-align: left; font-size: 0.92rem; color: #bfe6f7; }
 .res-list .res-h { color: #ffd24d; font-weight: 800; margin-top: 0.3rem; }
 .res-goal { font-weight: 800; color: #fff3a6; font-size: 1rem; }
+.shop-power { color: #8fffb5; font-weight: 800; }
+.res-tip { color: #cdefff; font-size: 0.9rem; line-height: 1.3; margin: 0.2rem 0; }
+.res-tip:empty { display: none; }
 .unlock-ico { display: flex; justify-content: center; }
 .unlock-ico canvas { width: 5rem; height: 5rem; }
 .combo { font-weight: 900; font-size: 1.1rem; color: #ffd24d; text-shadow: 0 0 0.8rem rgba(255, 210, 77, 0.7); opacity: 0; transition: opacity 0.2s; min-height: 1.2rem; }
@@ -144,7 +149,7 @@ h2.glow { color: #fff6b0; text-shadow: 0 0 1.2rem rgba(255, 220, 110, 0.75); }
 .dash.pulse { animation: dashPulse 0.7s ease-in-out infinite; }
 @keyframes dashPulse { 0%, 100% { box-shadow: 0 0 1.2rem rgba(110, 225, 255, 0.6), 0 0 0 3px rgba(3, 30, 52, 0.6); } 50% { box-shadow: 0 0 1.8rem rgba(255, 210, 77, 0.95), 0 0 0 4px rgba(255, 210, 77, 0.5); } }
 .pips { display: flex; margin-top: 0.3rem; }
-.pips i { width: 1.1rem; height: 0.36rem; border-radius: 0.2rem; background: rgba(140, 225, 255, 0.2); margin-right: 0.22rem; }
+.pips i { width: 0.7rem; height: 0.36rem; border-radius: 0.2rem; background: rgba(140, 225, 255, 0.2); margin-right: 0.16rem; }
 .pips i.on { background: #ffd24d; box-shadow: 0 0 0.4rem rgba(255, 210, 77, 0.7); }
 .buy { flex: 0 0 auto; min-width: 5.2rem; min-height: 2.7rem; margin-left: 0.6rem; padding: 0.3rem 0.7rem; border-radius: 1.4rem; font-weight: 800; color: #4a2c00; background: linear-gradient(180deg, #fff3a6, #ffc23d); box-shadow: 0 0.2rem 0 #b9771a; display: inline-flex; align-items: center; justify-content: center; }
 .buy.no { filter: grayscale(0.85) brightness(0.8); }

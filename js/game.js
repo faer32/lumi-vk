@@ -26,7 +26,7 @@
     { id: 'hp', icon: 'vital' }, { id: 'dmg', icon: 'might' }, { id: 'spd', icon: 'swift' },
     { id: 'mag', icon: 'magnet' }, { id: 'greed', icon: 'greed' }, { id: 'xp', icon: 'xp' }
   ];
-  G.META_COST = [15, 35, 70, 120, 190];
+  G.META_COST = [10, 20, 35, 55, 80, 110, 150, 200, 260, 330];
   var COMBO_STEPS = [10, 25, 50, 75, 100, 150, 200];
 
   var E = {
@@ -47,10 +47,10 @@
   var ARENA = 780;   // радиус арены: за её границей — тьма, откуда приходят кляксы
   var SPAWN_TYPES = ['blot', 'dart', 'swarm', 'bulk', 'spitter', 'splitter', 'puffer', 'phantom'];
 
-  function hpMul(w) { return 1 + 0.15 * (w - 1) + 0.011 * (w - 1) * (w - 1); }
-  function dmgMul(w) { return 1 + 0.06 * (w - 1); }
-  function spdMul(w) { return Math.min(1.35, 1 + 0.014 * (w - 1)); }
-  function xpNeed(l) { return Math.round(10 + 9 * l + 0.42 * l * l); }
+  function hpMul(w) { return 1 + 0.18 * (w - 1) + 0.085 * (w - 1) * (w - 1); }
+  function dmgMul(w) { return 1 + 0.12 * (w - 1); }
+  function spdMul(w) { return Math.min(1.45, 1 + 0.018 * (w - 1)); }
+  function xpNeed(l) { return Math.round(14 + 13 * l + 0.8 * l * l); }
   function zoneOf(n) { return Math.floor((n - 1) / 5) % 4; }
   game.zoneOf = zoneOf;
 
@@ -157,16 +157,16 @@
   /* ---------- Забег ---------- */
   function recalc() {
     var m = G.save.meta, p = P.p, h = HEROES[P.hero];
-    P.dmgMul = (1 + 0.15 * p.might) * (1 + 0.10 * m.dmg);
+    P.dmgMul = (1 + 0.15 * p.might) * (1 + 0.08 * m.dmg);
     P.cdMul = 1 / (1 + 0.12 * p.haste);
-    P.speed = h.spd * (1 + 0.08 * p.swift) * (1 + 0.05 * m.spd);
-    P.maxHp = h.hp + 25 * p.vital + 15 * m.hp;
+    P.speed = h.spd * (1 + 0.08 * p.swift) * (1 + 0.03 * m.spd);
+    P.maxHp = h.hp + 25 * p.vital + 12 * m.hp;
     P.regen = 0.6 * p.regen;
-    P.magnet = 74 * (1 + 0.35 * p.magnet) * (1 + 0.15 * m.mag);
+    P.magnet = 74 * (1 + 0.35 * p.magnet) * (1 + 0.1 * m.mag);
     P.crit = 0.08 * p.crit;
     P.armor = Math.pow(0.92, p.armor);
-    P.greed = (1 + 0.2 * p.greed) * (1 + 0.12 * m.greed);
-    P.xpMul = 1 + 0.08 * m.xp;
+    P.greed = (1 + 0.2 * p.greed) * (1 + 0.08 * m.greed);
+    P.xpMul = 1 + 0.05 * m.xp;
     if (P.evo.foam) P.cdMul *= 0.85;
     if (P.evo.crown) P.armor *= 0.92;
     if (P.evo.twin) { /* handled in beam */ }
@@ -187,14 +187,14 @@
     recalc(); P.hp = P.maxHp;
     run = {
       time: 0, kills: 0, pearls: 0, revived: false, endless: false, over: false,
-      chests: 0, dashes: 0, evoCount: 0, noHitBoss: 0, maxCombo: 0, maxLevel: 1,
+      chests: 0, dashes: 0, evoCount: 0, noHitBoss: 0, maxCombo: 0, comboPaid: 0, maxLevel: 1,
       bosses: { 0: 0, 1: 0, 2: 0, 3: 0 }, clearedZone: -1, hero: h, startZone: z, wave: 0
     };
     wave = {
       n: z * 5, budget: 0, total: 1, credit: 0, rate: 0, t: 0, grace: 0,
       inter: tut.active ? 99 : 1.4, state: 'inter', boss: null, pool: [], sent: false
     };
-    if (z > 0) pendingLv = z * 3;
+    if (z > 0) pendingLv = [0, 5, 11, 18][z];
     setBiome(z);
     tut.step = 0; tut.moved = 0; tut.dashBase = -1; tut.t4 = 0;
     // обучение только с первой зоны; иначе игрок сразу в нормальном забеге
@@ -268,19 +268,20 @@
       for (i = 0; i < n; i++) spawnEnemy(type, pos.x + rnd(-45, 45), pos.y + rnd(-45, 45));
       return d.cost * n;
     }
-    elite = wave.n >= 9 && Math.random() < Math.min(0.12, 0.04 + 0.006 * (wave.n - 9));
+    elite = wave.n >= 7 && Math.random() < Math.min(0.06, 0.025 + 0.003 * (wave.n - 7));
     spawnEnemy(type, pos.x, pos.y, elite);
     cost = d.cost * (elite ? 3 : 1);
     return cost;
   }
   function startWave(n) {
     var i, isBoss = n % 5 === 0, zi = zoneOf(n), first = false, bi = -1, pos;
-    wave.n = n; wave.state = 'active'; wave.t = 0; wave.credit = 2; wave.sent = false; wave.grace = 0;
+    wave.n = n; wave.state = 'active'; wave.t = 0; wave.credit = 2; wave.sent = false; wave.grace = 0; wave.chest = 0;
+    wave.ringDone = false; wave.ringAt = rnd(7, 14);
     if (zi !== biomeIdx) { setBiome(zi); first = true; }
     if (n === 1) first = true;
-    wave.budget = (12 + n * 7 + Math.pow(n, 1.5) * 1.8) * (isBoss ? 0.55 : 1);
+    wave.budget = (14 + n * 9 + Math.pow(n, 1.5) * 2.6) * (isBoss ? 0.55 : 1);
     wave.total = wave.budget;
-    wave.rate = wave.budget / Math.min(46, 22 + n * 1.2);
+    wave.rate = wave.budget / Math.min(40, 20 + n);
     wave.pool = [];
     for (i = 0; i < SPAWN_TYPES.length; i++) if (E[SPAWN_TYPES[i]].from <= n) wave.pool.push(SPAWN_TYPES[i]);
     wave.boss = null;
@@ -293,14 +294,29 @@
     G.audio.intensity(isBoss ? 1 : 0);
     if (game.cb.waveStart) game.cb.waveStart(n, bi, first ? zi : -1);
   }
+  /* Кольцо клякс вокруг героя: убежать нельзя, нужно пробиться или проскочить рывком. */
+  function surround() {
+    var n = Math.min(34, 12 + wave.n), R = 360, i, a, x, y, d, type = wave.n >= 12 ? 'dart' : wave.n >= 7 ? 'blot' : 'swarm', e;
+    var cx = P.x, cy = P.y;
+    d = Math.sqrt(cx * cx + cy * cy);
+    if (d > ARENA - R * 0.5) { cx *= (ARENA - R * 0.5) / d; cy *= (ARENA - R * 0.5) / d; }
+    for (i = 0; i < n; i++) {
+      a = i * TAU / n; x = cx + Math.cos(a) * R; y = cy + Math.sin(a) * R;
+      e = spawnEnemy(type, x, y);
+      e.spd *= type === 'dart' ? 0.7 : 1.1;
+    }
+    ring(P.x, P.y, R, 40, 0.9, '255,90,120', 6);
+    G.audio.sfx('boss');
+    if (game.cb.surround) game.cb.surround();
+  }
   /* Волна завершена. clean — все враги рассеяны (иначе следующая волна накладывается на остатки). */
   function waveClear(clean) {
     var i, n = wave.n, zb = 1 + (G.progress ? G.progress.zoneBonus(P.startZone || 0) : 0);
-    var bonus = Math.round((5 + n * 2) * P.greed * zb);
+    var bonus = Math.round((2 + n * 0.5) * P.greed * zb);
     run.pearls += bonus;
     run.wave = n;
     if (clean) {
-      P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.12);
+      P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.06);
       for (i = 0; i < pickups.length; i++) pickups[i].at = true;
       ebullets.length = 0;
     }
@@ -386,6 +402,7 @@
     }
     if (wave.state !== 'active') return;
     wave.t += dt;
+    if (!wave.ringDone && !wave.boss && wave.n >= 3 && wave.t > wave.ringAt) { wave.ringDone = true; surround(); }
     if (wave.budget > 0) {
       var cap = low ? 150 : 230, guard = 0, cost;
       wave.credit += wave.rate * dt * (enemies.length < 5 && wave.t > 2 ? 3 : 1);
@@ -428,16 +445,17 @@
     var d = e.d, i, zb = 1 + (G.progress ? G.progress.zoneBonus(P.startZone || 0) : 0);
     drop('xp', e.x, e.y, d.xp * (e.elite ? 5 : 1));
     if (e.boss) {
-      for (i = 0; i < 12; i++) drop('pearl', e.x + rnd(-30, 30), e.y + rnd(-30, 30), Math.round(2 * zb));
+      for (i = 0; i < 10; i++) drop('pearl', e.x + rnd(-30, 30), e.y + rnd(-30, 30), Math.round(2 * zb));
       drop('heart', e.x, e.y, 1);
       drop('chest', e.x, e.y, 1); // большой сундук стража
     } else if (e.elite) {
-      drop('pearl', e.x, e.y, Math.round(5 * zb));
-      if (Math.random() < 0.3) drop('heart', e.x, e.y, 1);
+      drop('pearl', e.x, e.y, Math.round(2 * zb));
+      if (Math.random() < 0.2) drop('heart', e.x, e.y, 1);
       if (Math.random() < 0.12) drop('magnet', e.x, e.y, 1);
-      if (Math.random() < 0.35) drop('chest', e.x, e.y, 0); // малый сундук
+      // не больше одного малого сундука за волну, иначе бесплатные усиления обесценивают уровни
+      if (!wave.chest && Math.random() < 0.25) { wave.chest = 1; drop('chest', e.x, e.y, 0); }
     } else {
-      if (Math.random() < 0.08) drop('pearl', e.x, e.y, 1);
+      if (Math.random() < 0.02) drop('pearl', e.x, e.y, 1);
       if (Math.random() < 0.011) drop('heart', e.x, e.y, 1);
       else if (Math.random() < 0.004) drop('magnet', e.x, e.y, 1);
     }
@@ -449,7 +467,7 @@
     for (i = 0; i < COMBO_STEPS.length; i++) {
       step = COMBO_STEPS[i];
       if (P.combo === step) {
-        run.pearls += Math.round(2 + step / 10);
+        if (step > run.comboPaid) { run.comboPaid = step; run.pearls += Math.round(2 + step / 10); }
         addText(P.x, P.y - 36, 'x' + step, '#ffd24d', 18);
         G.audio.sfx('combo');
         break;
@@ -567,7 +585,7 @@
       if (game.cb.chestEvo) game.cb.chestEvo(evo[0]);
       return { kind: 'evo', evo: evo[0] };
     }
-    pearls = big ? Math.round(18 * P.greed) : Math.round(10 * P.greed);
+    pearls = big ? Math.round(12 * P.greed) : Math.round(5 * P.greed);
     run.pearls += pearls;
     ch = game.rollChoices(big ? 2 : 1);
     // если усиливать больше нечего — только жемчуг, без пустого экрана выбора
@@ -610,7 +628,11 @@
   game.dashFrac = function () { return P ? clamp(1 - P.dashCd / 2.4, 0, 1) : 1; };
 
   function bossAI(e, dt, dist, nx, ny) {
-    var d = e.d, t0, t1, rage = e.hp < e.maxHp * 0.5, dur = 1, k, j, n, a;
+    var d = e.d, t0, t1, rage, dur = 1, k, j, n, a;
+    // ярость: при половине здоровья или если стража слишком долго не могут победить
+    e.life = (e.life || 0) + dt;
+    if (e.life > (e.zone ? 45 : 75) && !e.fury) { e.fury = 1; e.spd *= 1.35; ring(e.x, e.y, e.r, e.r + 160, 0.7, '255,60,80', 10); if (game.cb.bossFury) game.cb.bossFury(); }
+    rage = e.fury || e.hp < e.maxHp * 0.5;
     e.bvx = e.bvy = 0;
     if (e.st === 0) {
       if (dist > 110) { e.bvx = nx * e.spd; e.bvy = ny * e.spd; }
@@ -657,7 +679,7 @@
         }
         break;
     }
-    if (e.at >= dur) { e.st = 0; e.tele = 0; e.tm = d.cd * (rage ? 0.6 : 1); }
+    if (e.at >= dur) { e.st = 0; e.tele = 0; e.tm = d.cd * (e.fury ? 0.4 : rage ? 0.6 : 1); }
   }
 
   function puffBoom(e) {
