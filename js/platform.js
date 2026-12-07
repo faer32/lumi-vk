@@ -5,8 +5,14 @@
   'use strict';
   var G = window.G = window.G || {};
 
-  var SAVE_KEY = 'lumi_deep_save_v1';
   var LEADERBOARD = 'bestwave';   // техническое название лидерборда в Консоли
+
+  /* ВК и ОК открывают один и тот же билд; ОК узнаём по параметрам запуска (vk_client=ok). */
+  var launch = {};
+  try { new URLSearchParams(location.search).forEach(function (v, k) { launch[k] = v; }); } catch (e) { /* старый браузер */ }
+  var IS_OK = launch.vk_client === 'ok' || /_ok$/.test(launch.vk_platform || '');
+  // Прогресс каждой соцсети хранится отдельно (требование ОК).
+  var SAVE_KEY = IS_OK ? 'lumi_deep_save_v1_ok' : 'lumi_deep_save_v1';
 
   /* ---------- Причины блокировки (пауза и звук) ---------- */
   var reasons = {};
@@ -227,18 +233,24 @@
     } catch (e) { /* лидерборд не настроен */ }
   };
 
-  /* Социальные механики ВК (без наград — п. 2.6.2). На других площадках — no-op. */
+  /* Социальные механики ВК и ОК (без наград — п. 2.6.2). На других площадках — no-op.
+     В ОК нет VKWebAppShowWallPostBox, а ссылки не должны вести во ВК или на внешние сайты. */
+  P.isOk = IS_OK;
+  var OK_GAME_URL = launch.vk_ok_app_id ? 'https://ok.ru/game/' + launch.vk_ok_app_id : '';
   P.canSocial = function () {
-    return !!(window.vkBridge && window.__GP__ === 'vk');
+    if (!window.vkBridge || (window.__GP__ !== 'vk' && window.__GP__ !== 'ok')) return false;
+    return !IS_OK || !!OK_GAME_URL;
   };
   P.share = function (message) {
     if (!P.canSocial()) return Promise.resolve(false);
-    return window.vkBridge.send('VKWebAppShowWallPostBox', { message: message || '' })
-      .then(function () { return true; }).catch(function () { return false; });
+    var req = IS_OK
+      ? window.vkBridge.send('VKWebAppShare', { link: OK_GAME_URL })
+      : window.vkBridge.send('VKWebAppShowWallPostBox', { message: message || '' });
+    return req.then(function () { return true; }).catch(function () { return false; });
   };
-  P.invite = function () {
+  P.invite = function (message) {
     if (!P.canSocial()) return Promise.resolve(false);
-    return window.vkBridge.send('VKWebAppShowInviteBox', {})
+    return window.vkBridge.send('VKWebAppShowInviteBox', IS_OK ? { message: message || '' } : {})
       .then(function () { return true; }).catch(function () { return false; });
   };
 })();
