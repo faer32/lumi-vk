@@ -11,12 +11,7 @@ window.__GP__ = "vk";
   'use strict';
   if (window.YaGames && window.YaGames.__shim) return;
 
-  var qs = {};
-  try { new URLSearchParams(location.search).forEach(function (v, k) { qs[k] = v; }); } catch (e) { /* старый браузер */ }
-
-  // ВК и ОК открывают один и тот же VK-билд; площадку ОК определяем по параметрам запуска.
   var PLATFORM = window.__GP__ || 'vk';
-  if (PLATFORM === 'vk' && (qs.vk_client === 'ok' || /_ok$/.test(qs.vk_platform || ''))) PLATFORM = 'ok';
   var START = Date.now();
   var INIT_TIMEOUT = 5000;
   var INTERSTITIAL_GAP = 90000;     // ВК/ОК не ограничивают частоту сами, в отличие от Яндекса
@@ -24,6 +19,9 @@ window.__GP__ = "vk";
   var VK_CHUNK = 3000;              // VK Storage: до 4096 символов на значение
   var VK_WRITE_GAP = 20000;         // VK Storage: до 1000 вызовов в час
   var PKB_FLUSH_GAP = 10000;        // Пикабу: до 100 сохранений за 5 минут
+
+  var qs = {};
+  try { new URLSearchParams(location.search).forEach(function (v, k) { qs[k] = v; }); } catch (e) { /* старый браузер */ }
 
   function log() { try { console.info.apply(console, ['[platform:' + PLATFORM + ']'].concat([].slice.call(arguments))); } catch (e) { /* нет консоли */ } }
   function later(fn) { setTimeout(fn, 0); }
@@ -110,14 +108,14 @@ window.__GP__ = "vk";
   /* --- ВКонтакте и Одноклассники: VK Bridge --- */
   function vkBackend() {
     var bridge = window.vkBridge;
-    var isOk = PLATFORM === 'ok';
+    var isOk = PLATFORM === 'ok' || qs.vk_client === 'ok' || /_ok$/.test(qs.vk_platform || '');
     var plat = qs.vk_platform || '';
     var b = {
       name: isOk ? 'ok' : 'vk',
       lang: normLang(qs.vk_language || 'ru'),
       mobile: /^mobile_/.test(plat) || (!plat && isMobileUA()),
       tablet: /ipad/.test(plat),
-      user: { id: String((isOk && qs.vk_ok_user_id) || qs.vk_user_id || ''), name: '', photo: '', authorized: true },
+      user: { id: String(qs.vk_user_id || qs.vk_ok_user_id || ''), name: '', photo: '', authorized: true },
       lastAd: 0
     };
     var written = {};                 // ключ хранилища -> последнее записанное значение
@@ -131,8 +129,8 @@ window.__GP__ = "vk";
         else if (t === 'VKWebAppViewRestore') pause('view', false);
       });
       return timeout(bridge.send('VKWebAppInit'), INIT_TIMEOUT).then(function () {
-        return timeout(bridge.send('VKWebAppGetUserInfo', isOk ? { use_local: true } : {}), 3000).then(function (u) {
-          if (u.id && !isOk) b.user.id = String(u.id);
+        return timeout(bridge.send('VKWebAppGetUserInfo'), 3000).then(function (u) {
+          if (u.id) b.user.id = String(u.id);
           b.user.name = [u.first_name, u.last_name].filter(Boolean).join(' ');
           b.user.photo = u.photo_200 || u.photo_100 || '';
         }).catch(function () { /* профиль не обязателен */ });
@@ -152,8 +150,7 @@ window.__GP__ = "vk";
       if (written[key] === value) return Promise.resolve();
       return bridge.send('VKWebAppStorageSet', { key: key, value: value }).then(function () { written[key] = value; });
     }
-    // У пользователя ОК с привязанным VK ID хранилище общее с ВК, поэтому ключи ОК отделены префиксом.
-    function sk(key) { return (isOk ? 'ok_gd_' : 'gd_') + String(key).replace(/[^a-zA-Z0-9_-]/g, '_'); }
+    function sk(key) { return 'gd_' + String(key).replace(/[^a-zA-Z0-9_-]/g, '_'); }
 
     b.loadData = function (keys) {
       keys = keys || [];

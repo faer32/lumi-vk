@@ -220,7 +220,7 @@
   on('btnShare', function () {
     platform.share(t('shareText', flow.lastShareWave || G.save.best));
   });
-  on('btnInvite', function () { platform.invite(t('inviteText')); });
+  on('btnInvite', function () { platform.invite(); });
   ui.onHero = function (id) { if (flow.state === 'heroes') game.menuScene(id); };
   ui.onZone = function (z) { startRun(z); };
 
