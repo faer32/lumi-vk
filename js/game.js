@@ -10,8 +10,8 @@
   /* ---------- Данные ---------- */
   var HEROES = G.HEROES = {
     lumi: { hp: 100, spd: 185, w: { bubble: 2 }, price: 0, glow: 'cyan' },
-    bronya: { hp: 150, spd: 165, w: { bubble: 1, orbs: 1 }, price: 300, glow: 'orange' },
-    iskra: { hp: 75, spd: 212, w: { bubble: 1, chain: 1 }, price: 800, glow: 'yellow' }
+    bronya: { hp: 150, spd: 165, w: { bubble: 1, orbs: 1 }, price: 200, glow: 'orange' },
+    iskra: { hp: 75, spd: 212, w: { bubble: 1, chain: 1 }, price: 500, glow: 'yellow' }
   };
   G.HERO_ORDER = ['lumi', 'bronya', 'iskra'];
 
@@ -26,7 +26,8 @@
     { id: 'hp', icon: 'vital' }, { id: 'dmg', icon: 'might' }, { id: 'spd', icon: 'swift' },
     { id: 'mag', icon: 'magnet' }, { id: 'greed', icon: 'greed' }, { id: 'xp', icon: 'xp' }
   ];
-  G.META_COST = [30, 60, 110, 180, 270];
+  G.META_COST = [15, 35, 70, 120, 190];
+  var COMBO_STEPS = [10, 25, 50, 75, 100, 150, 200];
 
   var E = {
     blot: { hp: 18, spd: 86, dmg: 8, r: 15, xp: 2, cost: 1, ai: 'chase', from: 1, wt: 10, col: 'violet' },
@@ -56,12 +57,13 @@
   /* ---------- Состояние ---------- */
   var canvas, c, W = 800, H = 600, dpr = 1, scale = 1, S = 1, OX = 0, OY = 0;
   var pxBudget = 2.6e6, low = false, slowT = 0, fpsEma = 1 / 60;
-  var time = 0, cam = { x: 0, y: 0, shake: 0, ox: 0, oy: 0 }, hurtFlash = 0, fade = 0;
+  var time = 0, cam = { x: 0, y: 0, shake: 0, ox: 0, oy: 0 }, hurtFlash = 0, fade = 0, hitStop = 0, levelFlash = 0;
   var P = null, run = null, wave = null, biome = null, biomeIdx = -1;
   var enemies = [], shots = [], ebullets = [], pickups = [], parts = [], texts = [], rings = [], bolts = [];
-  var eid = 0, pendingLv = 0, plankton = [];
+  var eid = 0, pendingLv = 0, pendingChest = null, plankton = [];
   var floorPat = null, causticPat = null, shaftGrad = null;
   var vx0 = 0, vy0 = 0, vx1 = 0, vy1 = 0;
+  var tut = { step: 0, moved: 0, active: false };
 
   /* ---------- Пространственная сетка ---------- */
   var CELL = 80, MAXR = 76, grid = new Map(), used = [];
@@ -155,38 +157,56 @@
   /* ---------- Забег ---------- */
   function recalc() {
     var m = G.save.meta, p = P.p, h = HEROES[P.hero];
-    P.dmgMul = (1 + 0.15 * p.might) * (1 + 0.06 * m.dmg);
+    P.dmgMul = (1 + 0.15 * p.might) * (1 + 0.10 * m.dmg);
     P.cdMul = 1 / (1 + 0.12 * p.haste);
-    P.speed = h.spd * (1 + 0.08 * p.swift) * (1 + 0.04 * m.spd);
-    P.maxHp = h.hp + 25 * p.vital + 10 * m.hp;
+    P.speed = h.spd * (1 + 0.08 * p.swift) * (1 + 0.05 * m.spd);
+    P.maxHp = h.hp + 25 * p.vital + 15 * m.hp;
     P.regen = 0.6 * p.regen;
-    P.magnet = 74 * (1 + 0.35 * p.magnet) * (1 + 0.12 * m.mag);
+    P.magnet = 74 * (1 + 0.35 * p.magnet) * (1 + 0.15 * m.mag);
     P.crit = 0.08 * p.crit;
     P.armor = Math.pow(0.92, p.armor);
-    P.greed = (1 + 0.2 * p.greed) * (1 + 0.1 * m.greed);
-    P.xpMul = 1 + 0.06 * m.xp;
+    P.greed = (1 + 0.2 * p.greed) * (1 + 0.12 * m.greed);
+    P.xpMul = 1 + 0.08 * m.xp;
+    if (P.evo.foam) P.cdMul *= 0.85;
+    if (P.evo.crown) P.armor *= 0.92;
+    if (P.evo.twin) { /* handled in beam */ }
   }
-  game.newRun = function (heroId) {
-    var h = HEROES[heroId] ? heroId : 'lumi', i, k;
+  game.newRun = function (heroId, startZone) {
+    var h = HEROES[heroId] ? heroId : 'lumi', i, k, z = Math.max(0, Math.min(3, startZone || 0));
     enemies.length = shots.length = ebullets.length = pickups.length = parts.length = texts.length = rings.length = bolts.length = 0;
-    pendingLv = 0; hurtFlash = 0; cam.x = cam.y = cam.shake = cam.ox = cam.oy = 0;
+    pendingLv = 0; pendingChest = null; hurtFlash = 0; hitStop = 0; levelFlash = 0;
+    cam.x = cam.y = cam.shake = cam.ox = cam.oy = 0;
     P = {
       hero: h, x: 0, y: 0, r: 13, face: 1, mv: 0, tx: 0, ty: 1, inv: 1, dashT: 0, dashCd: 0, ddx: 1, ddy: 0,
-      level: 1, xp: 0, need: xpNeed(1), w: {}, p: {}, t: { bubble: 0.5, nova: 2, chain: 1, star: 1.5, beam: 0 },
-      orbA: 0, beamA: 0, hp: 1, maxHp: 1
+      level: 1, xp: 0, need: xpNeed(1), w: {}, p: {}, evo: {},
+      t: { bubble: 0.5, nova: 2, chain: 1, star: 1.5, beam: 0 },
+      orbA: 0, beamA: 0, hp: 1, maxHp: 1, combo: 0, comboT: 0, startZone: z, bossHurt: false
     };
     for (i = 0; i < UP.length; i++) (UP[i].k === 'w' ? P.w : P.p)[UP[i].id] = 0;
     for (k in HEROES[h].w) P.w[k] = HEROES[h].w[k];
     recalc(); P.hp = P.maxHp;
-    run = { time: 0, kills: 0, pearls: 0, revived: false, endless: false, over: false };
-    wave = { n: 0, budget: 0, total: 1, credit: 0, rate: 0, t: 0, grace: 0, inter: 1.4, state: 'inter', boss: null, pool: [], sent: false };
-    setBiome(0);
-    game.P = P; game.run = run; game.wave = wave;
+    run = {
+      time: 0, kills: 0, pearls: 0, revived: false, endless: false, over: false,
+      chests: 0, dashes: 0, evoCount: 0, noHitBoss: 0, maxCombo: 0, maxLevel: 1,
+      bosses: { 0: 0, 1: 0, 2: 0, 3: 0 }, clearedZone: -1, hero: h, startZone: z, wave: 0
+    };
+    wave = {
+      n: z * 5, budget: 0, total: 1, credit: 0, rate: 0, t: 0, grace: 0,
+      inter: tut.active ? 99 : 1.4, state: 'inter', boss: null, pool: [], sent: false
+    };
+    if (z > 0) pendingLv = z * 3;
+    setBiome(z);
+    tut.step = 0; tut.moved = 0; tut.dashBase = -1; tut.t4 = 0;
+    // обучение только с первой зоны; иначе игрок сразу в нормальном забеге
+    tut.active = !!(G.save && !G.save.tut && z === 0);
+    if (tut.active) { wave.inter = 99; wave.state = 'tut'; }
+    game.P = P; game.run = run; game.wave = wave; game.tut = tut;
   };
   /* Фон главного меню: герой неспешно плавает по рифу. */
   game.menuScene = function (heroId) {
-    game.newRun(heroId);
-    wave.state = 'menu'; P.inv = 0; fade = 0;
+    var z = (G.save && G.save.zone) || 0;
+    game.newRun(heroId, z);
+    wave.state = 'menu'; P.inv = 0; fade = 0; tut.active = false;
   };
   game.menuUpdate = function (dt) {
     time += dt;
@@ -267,7 +287,7 @@
     if (isBoss) {
       bi = (n / 5 - 1) % 4; pos = spawnPos(40);
       wave.boss = spawnEnemy('boss' + bi, pos.x, pos.y);
-      wave.boss.tm = 2.5;
+      wave.boss.tm = 2.5; P.bossHurt = false;
       G.audio.sfx('boss');
     }
     G.audio.intensity(isBoss ? 1 : 0);
@@ -275,19 +295,85 @@
   }
   /* Волна завершена. clean — все враги рассеяны (иначе следующая волна накладывается на остатки). */
   function waveClear(clean) {
-    var i, n = wave.n, bonus = Math.round((3 + n * 1.5) * P.greed);
+    var i, n = wave.n, zb = 1 + (G.progress ? G.progress.zoneBonus(P.startZone || 0) : 0);
+    var bonus = Math.round((5 + n * 2) * P.greed * zb);
     run.pearls += bonus;
+    run.wave = n;
     if (clean) {
       P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.12);
       for (i = 0; i < pickups.length; i++) pickups[i].at = true;
       ebullets.length = 0;
     }
     G.audio.sfx('wave'); G.audio.intensity(0);
-    if (n % 5 === 0) { wave.state = 'hold'; wave.inter = 2.4; }
-    else { wave.state = 'inter'; wave.inter = clean ? 3 : 1.5; }
+    if (n % 5 === 0) {
+      run.clearedZone = Math.max(run.clearedZone, zoneOf(n));
+      if (!P.bossHurt) run.noHitBoss++;
+      wave.state = 'hold'; wave.inter = 2.4;
+    } else { wave.state = 'inter'; wave.inter = clean ? 3 : 1.5; }
     if (game.cb.waveClear) game.cb.waveClear(n, bonus, clean);
   }
+  function updateTut(dt) {
+    var inp = G.input, sp, pos, i, alive;
+    if (!tut.active) return;
+    if (tut.step === 0) {
+      sp = Math.sqrt(inp.mx * inp.mx + inp.my * inp.my);
+      if (sp > 0.2) tut.moved += sp * P.speed * dt;
+      if (tut.moved > 150) {
+        tut.step = 1;
+        for (i = 0; i < 3; i++) {
+          pos = spawnPos(i * 25);
+          spawnEnemy('blot', pos.x, pos.y);
+        }
+        if (game.cb.tut) game.cb.tut(1);
+      }
+    } else if (tut.step === 1) {
+      if (run.kills >= 1) { tut.step = 2; if (game.cb.tut) game.cb.tut(2); }
+    } else if (tut.step === 2) {
+      alive = 0;
+      for (i = 0; i < enemies.length; i++) if (!enemies[i].dead) alive++;
+      // все кляксы убиты — подтягиваем искры и открываем выбор усиления
+      if (alive === 0 && run.kills >= 1) {
+        for (i = 0; i < pickups.length; i++) pickups[i].at = true;
+        if (pendingLv < 1) pendingLv = 1;
+        tut.step = 3;
+        if (game.cb.tut) game.cb.tut(3);
+      }
+    } else if (tut.step === 3) {
+      /* ждём выбора усиления (tutPick). Карточки обязаны открыться. */
+      if (pendingLv < 1) pendingLv = 1;
+    } else if (tut.step === 4) {
+      /* рывок ИЛИ смерть учебной кляксы — иначе игрок застревает, убив её оружием */
+      if (tut.dashBase < 0) tut.dashBase = run.dashes;
+      tut.t4 = (tut.t4 || 0) + dt;
+      alive = 0;
+      for (i = 0; i < enemies.length; i++) if (!enemies[i].dead) alive++;
+      if (run.dashes > tut.dashBase || alive === 0 || tut.t4 > 12) endTut();
+    }
+  }
+  function endTut() {
+    if (!tut.active) return;
+    tut.step = 5; tut.active = false; tut.dashBase = -1; tut.t4 = 0;
+    if (G.save) { G.save.tut = 1; G.persist(); }
+    // убрать учебных врагов и начать нормальные волны с 1-й
+    for (var i = 0; i < enemies.length; i++) if (!enemies[i].dead) { enemies[i].dead = true; }
+    ebullets.length = 0;
+    wave.n = 0; wave.state = 'inter'; wave.inter = 0.6; wave.boss = null; wave.budget = 0;
+    if (game.cb.tut) game.cb.tut(5);
+  }
+  game.tutPick = function () {
+    if (tut.active && tut.step === 3) {
+      tut.step = 4;
+      tut.dashBase = run.dashes;
+      tut.t4 = 0;
+      var pos = spawnPos(0), e = spawnEnemy('bulk', pos.x, pos.y);
+      e.spd *= 0.45; e.hp = e.maxHp = 40;
+      if (game.cb.tut) game.cb.tut(4);
+    }
+  };
+  /* Пропуск обучения: если игрок застрял или повторный запуск. */
+  game.skipTut = function () { endTut(); };
   function updateWave(dt) {
+    if (wave.state === 'tut' || tut.active) { updateTut(dt); return; }
     if (wave.state === 'inter') { wave.inter -= dt; if (wave.inter <= 0) startWave(wave.n + 1); return; }
     if (wave.state === 'hold') {
       wave.inter -= dt;
@@ -339,25 +425,49 @@
     pickups.push({ k: k, x: x, y: y, val: val, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, at: false, sp: 140, ph: Math.random() * TAU });
   }
   function loot(e) {
-    var d = e.d, i;
+    var d = e.d, i, zb = 1 + (G.progress ? G.progress.zoneBonus(P.startZone || 0) : 0);
     drop('xp', e.x, e.y, d.xp * (e.elite ? 5 : 1));
-    if (e.boss) { for (i = 0; i < 12; i++) drop('pearl', e.x + rnd(-30, 30), e.y + rnd(-30, 30), 2); drop('heart', e.x, e.y, 1); }
-    else if (e.elite) { drop('pearl', e.x, e.y, 5); if (Math.random() < 0.3) drop('heart', e.x, e.y, 1); if (Math.random() < 0.12) drop('magnet', e.x, e.y, 1); }
-    else {
-      if (Math.random() < 0.06) drop('pearl', e.x, e.y, 1);
+    if (e.boss) {
+      for (i = 0; i < 12; i++) drop('pearl', e.x + rnd(-30, 30), e.y + rnd(-30, 30), Math.round(2 * zb));
+      drop('heart', e.x, e.y, 1);
+      drop('chest', e.x, e.y, 1); // большой сундук стража
+    } else if (e.elite) {
+      drop('pearl', e.x, e.y, Math.round(5 * zb));
+      if (Math.random() < 0.3) drop('heart', e.x, e.y, 1);
+      if (Math.random() < 0.12) drop('magnet', e.x, e.y, 1);
+      if (Math.random() < 0.35) drop('chest', e.x, e.y, 0); // малый сундук
+    } else {
+      if (Math.random() < 0.08) drop('pearl', e.x, e.y, 1);
       if (Math.random() < 0.011) drop('heart', e.x, e.y, 1);
       else if (Math.random() < 0.004) drop('magnet', e.x, e.y, 1);
     }
   }
+  function bumpCombo() {
+    var i, step;
+    P.combo++; P.comboT = 2.4;
+    if (P.combo > run.maxCombo) run.maxCombo = P.combo;
+    for (i = 0; i < COMBO_STEPS.length; i++) {
+      step = COMBO_STEPS[i];
+      if (P.combo === step) {
+        run.pearls += Math.round(2 + step / 10);
+        addText(P.x, P.y - 36, 'x' + step, '#ffd24d', 18);
+        G.audio.sfx('combo');
+        break;
+      }
+    }
+  }
   function kill(e) {
-    var i, o, a;
+    var i, o, a, bi;
     if (e.dead) return;
     e.dead = true; run.kills++;
+    bumpCombo();
     splash(e.x, e.y, e.r, e.d.col);
     loot(e);
     if (e.d.split) for (i = 0; i < 3; i++) { a = i * TAU / 3 + Math.random(); o = spawnEnemy('mini', e.x + Math.cos(a) * 10, e.y + Math.sin(a) * 10); o.kx = Math.cos(a) * 220; o.ky = Math.sin(a) * 220; }
     if (e.boss) {
-      G.audio.sfx('bigboom'); cam.shake = 16;
+      bi = parseInt(e.type.slice(4), 10);
+      if (!isNaN(bi)) run.bosses[bi] = (run.bosses[bi] || 0) + 1;
+      G.audio.sfx('bigboom'); cam.shake = 16; hitStop = 0.22; levelFlash = 0.45;
       ring(e.x, e.y, 20, 420, 0.8, '255,255,255', 10); ring(e.x, e.y, 10, 260, 0.6, '185,140,255', 8);
       for (i = 0; i < 26; i++) { a = Math.random() * TAU; part(e.x, e.y, Math.cos(a) * rnd(80, 320), Math.sin(a) * rnd(80, 320), rnd(0.5, 1.1), rnd(8, 18), null, 1); }
       wave.boss = null; wave.budget = 0;
@@ -376,6 +486,8 @@
   function hurtPlayer(d) {
     if (P.inv > 0 || P.dashT > 0 || run.over) return;
     d *= P.armor; P.hp -= d; P.inv = 0.7; hurtFlash = 0.35; cam.shake = Math.max(cam.shake, 7);
+    P.combo = 0; P.comboT = 0;
+    if (wave.boss) P.bossHurt = true;
     G.audio.sfx('hurt');
     addText(P.x, P.y - 24, '-' + Math.round(d), '#ff6b7a', 16);
     if (P.hp <= 0) {
@@ -406,15 +518,21 @@
   function ringShot(e, n, off) { for (var i = 0; i < n; i++) shootE(e.x, e.y, off + i * TAU / n, 140, e.dmg * 0.6, 6); G.audio.sfx('zap'); }
 
   /* ---------- Улучшения ---------- */
-  game.rollChoices = function () {
-    var pool = [], out = [], i, u, lv, wc = 0, total, r, j;
+  function weaponUnlocked(id) {
+    var w = G.save && G.save.weapons;
+    if (!w) return id !== 'star' && id !== 'beam';
+    return !!w[id];
+  }
+  game.rollChoices = function (n) {
+    var pool = [], out = [], i, u, lv, wc = 0, total, r, j, count = n || 3;
     for (i = 0; i < UP.length; i++) if (UP[i].k === 'w' && P.w[UP[i].id] > 0) wc++;
     for (i = 0; i < UP.length; i++) {
       u = UP[i]; lv = u.k === 'w' ? P.w[u.id] : P.p[u.id];
       if (lv >= u.max || (u.k === 'w' && lv === 0 && wc >= 4)) continue;
+      if (u.k === 'w' && lv === 0 && !weaponUnlocked(u.id)) continue;
       pool.push({ id: u.id, k: u.k, lv: lv, max: u.max, wt: u.k === 'w' ? (lv > 0 ? 3 : 2.2) : (lv > 0 ? 2 : 1.6) });
     }
-    while (out.length < 3 && pool.length) {
+    while (out.length < count && pool.length) {
       total = 0; for (j = 0; j < pool.length; j++) total += pool[j].wt;
       r = Math.random() * total;
       for (j = 0; j < pool.length; j++) { r -= pool[j].wt; if (r <= 0) break; }
@@ -428,11 +546,39 @@
     recalc();
     if (id === 'vital') P.hp = Math.min(P.maxHp, P.hp + 25);
     ring(P.x, P.y, 10, 90, 0.4, '255,240,150', 5);
+    levelFlash = 0.35;
+  };
+  game.applyEvo = function (id) {
+    if (!P.evo[id]) { P.evo[id] = 1; run.evoCount++; recalc(); ring(P.x, P.y, 20, 160, 0.55, '255,210,77', 8); G.audio.sfx('unlock'); }
   };
   function gainXp(v) {
     P.xp += v * P.xpMul;
-    while (P.xp >= P.need) { P.xp -= P.need; P.level++; P.need = xpNeed(P.level); pendingLv++; }
+    while (P.xp >= P.need) {
+      P.xp -= P.need; P.level++; P.need = xpNeed(P.level); pendingLv++;
+      if (P.level > run.maxLevel) run.maxLevel = P.level;
+      levelFlash = 0.4; ring(P.x, P.y, 8, 70, 0.35, '255,240,150', 4);
+    }
   }
+  game.openChest = function (big) {
+    var evo = G.progress ? G.progress.readyEvo(P) : [];
+    var ch, pearls;
+    pendingChest = null;
+    if (big && evo.length) {
+      if (game.cb.chestEvo) game.cb.chestEvo(evo[0]);
+      return { kind: 'evo', evo: evo[0] };
+    }
+    pearls = big ? Math.round(18 * P.greed) : Math.round(10 * P.greed);
+    run.pearls += pearls;
+    ch = game.rollChoices(big ? 2 : 1);
+    // если усиливать больше нечего — только жемчуг, без пустого экрана выбора
+    if (!ch.length) {
+      addText(P.x, P.y - 30, '+' + pearls, '#fff3e6', 16);
+      G.audio.sfx('pearl');
+      return { kind: 'pearls', pearls: pearls };
+    }
+    if (game.cb.chestPick) game.cb.chestPick(ch, pearls, !!big);
+    return { kind: 'pick', choices: ch, pearls: pearls, big: !!big };
+  };
 
   /* ---------- Обновление ---------- */
   function updatePlayer(dt) {
@@ -443,7 +589,7 @@
       if (P.dashCd <= 0 && P.dashT <= 0) {
         if (l > 0.1) { P.ddx = mx / (l > 1 ? 1 : l); P.ddy = my / (l > 1 ? 1 : l); } else { P.ddx = P.face; P.ddy = 0; }
         P.dashT = 0.2; P.dashCd = 2.4; P.inv = Math.max(P.inv, 0.35);
-        G.audio.sfx('dash');
+        run.dashes++; G.audio.sfx('dash');
       }
     }
     if (P.dashT > 0) {
@@ -456,6 +602,7 @@
     trail(vx, vy, dt);
     if (P.dashCd > 0) P.dashCd -= dt;
     if (P.inv > 0) P.inv -= dt;
+    if (P.comboT > 0) { P.comboT -= dt; if (P.comboT <= 0) P.combo = 0; }
     if (P.regen > 0 && P.hp < P.maxHp) P.hp = Math.min(P.maxHp, P.hp + P.regen * dt);
     if (P.mv && Math.random() < dt * 5) { a = Math.random() * TAU; part(P.x + P.tx * 12, P.y + 8, Math.cos(a) * 10, -rnd(15, 35), rnd(0.5, 0.9), rnd(1.5, 3), null, 2); }
     cam.x += (P.x - cam.x) * Math.min(1, dt * 9); cam.y += (P.y - cam.y) * Math.min(1, dt * 9);
@@ -564,38 +711,39 @@
 
   function updateWeapons(dt) {
     var w = P.w, t = P.t, L, tg, n, i, a, a0, dmg, R, any, e, dx, dy, d2, jumps, cur, seen, pts, lx, ly, len, b, ca, sa, along, perp;
-    // Пузырьки — основная атака
+    // Пузырьки — основная атака (+ эволюция «Пенный шторм»)
     t.bubble -= dt;
     if (t.bubble <= 0) {
       L = w.bubble; tg = nearest(P.x, P.y, 540);
       if (tg && L > 0) {
-        t.bubble = 0.52 * Math.pow(0.94, L - 1) * P.cdMul;
-        n = 1 + (L >= 3 ? 1 : 0) + (L >= 6 ? 1 : 0); a0 = Math.atan2(tg.y - P.y, tg.x - P.x); dmg = 10 * (1 + 0.18 * (L - 1));
+        t.bubble = 0.52 * Math.pow(0.94, L - 1) * P.cdMul * (P.evo.foam ? 0.75 : 1);
+        n = 1 + (L >= 3 ? 1 : 0) + (L >= 6 ? 1 : 0) + (P.evo.foam ? 2 : 0);
+        a0 = Math.atan2(tg.y - P.y, tg.x - P.x); dmg = 10 * (1 + 0.18 * (L - 1)) * (P.evo.foam ? 1.25 : 1);
         for (i = 0; i < n; i++) {
-          a = a0 + (i - (n - 1) / 2) * 0.16;
-          shots.push({ k: 'b', x: P.x + Math.cos(a) * 14, y: P.y + Math.sin(a) * 14, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 7, dmg: dmg, pierce: (L >= 2 ? 1 : 0) + (L >= 5 ? 1 : 0) + (L >= 8 ? 1 : 0), life: 1.1, hits: null });
+          a = a0 + (i - (n - 1) / 2) * (P.evo.foam ? 0.2 : 0.16);
+          shots.push({ k: 'b', x: P.x + Math.cos(a) * 14, y: P.y + Math.sin(a) * 14, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 7, dmg: dmg, pierce: (L >= 2 ? 1 : 0) + (L >= 5 ? 1 : 0) + (L >= 8 ? 1 : 0) + (P.evo.foam ? 1 : 0), life: 1.1, hits: null });
         }
         G.audio.sfx('shoot');
       } else t.bubble = 0.1;
     }
-    // Жемчужный щит
+    // Жемчужный щит (+ «Жемчужная корона»)
     L = w.orbs;
     if (L > 0) {
-      P.orbA += dt * 2.8; n = Math.min(6, L + 1); R = 60 + L * 5; dmg = 7 + 4 * L;
+      P.orbA += dt * (2.8 + (P.evo.crown ? 1.2 : 0)); n = Math.min(8, L + 1 + (P.evo.crown ? 2 : 0)); R = 60 + L * 5 + (P.evo.crown ? 18 : 0); dmg = 7 + 4 * L;
       for (i = 0; i < n; i++) {
         a = P.orbA + i * TAU / n;
-        query(P.x + Math.cos(a) * R, P.y + Math.sin(a) * R, 9, orbHit);
+        query(P.x + Math.cos(a) * R, P.y + Math.sin(a) * R, 9 + (P.evo.crown ? 4 : 0), orbHit);
       }
     }
-    // Световая волна
+    // Световая волна (+ «Сверхновая»)
     L = w.nova;
     if (L > 0) {
       t.nova -= dt;
       if (t.nova <= 0) {
-        R = 120 + 22 * L; any = false;
+        R = 120 + 22 * L + (P.evo.supernova ? 60 : 0); any = false;
         for (i = 0; i < enemies.length; i++) { e = enemies[i]; dx = e.x - P.x; dy = e.y - P.y; if (!e.dead && dx * dx + dy * dy < (R + 30) * (R + 30)) { any = true; break; } }
         if (any) {
-          t.nova = (4.6 - 0.35 * L) * P.cdMul; dmg = 16 + 9 * L;
+          t.nova = (4.6 - 0.35 * L) * P.cdMul * (P.evo.supernova ? 0.8 : 1); dmg = (16 + 9 * L) * (P.evo.supernova ? 1.4 : 1);
           ring(P.x, P.y, 12, R, 0.4, '130,230,255', 8);
           for (i = 0; i < enemies.length; i++) {
             e = enemies[i]; if (e.dead) continue;
@@ -606,47 +754,49 @@
         } else t.nova = 0.25;
       }
     }
-    // Разряд
+    // Разряд (+ «Грозовая сеть»)
     L = w.chain;
     if (L > 0) {
       t.chain -= dt;
       if (t.chain <= 0) {
-        cur = nearest(P.x, P.y, 430);
+        cur = nearest(P.x, P.y, 430 + (P.evo.storm ? 80 : 0));
         if (cur) {
-          t.chain = (2.3 - 0.2 * L) * P.cdMul; jumps = 2 + L; dmg = 13 + 6 * L; seen = []; pts = [P.x, P.y];
+          t.chain = (2.3 - 0.2 * L) * P.cdMul; jumps = 2 + L + (P.evo.storm ? 3 : 0); dmg = (13 + 6 * L) * (P.evo.storm ? 1.2 : 1); seen = []; pts = [P.x, P.y];
           while (cur && jumps-- > 0) {
             seen.push(cur); lx = cur.x; ly = cur.y; pts.push(lx, ly);
             part(lx, ly, 0, 0, 0.25, 16, A.glow.violet, 0);
             hurt(cur, dmg, 0, 0);
-            cur = nearest(lx, ly, 190, seen);
+            cur = nearest(lx, ly, 190 + (P.evo.storm ? 40 : 0), seen);
           }
           bolts.push({ pts: pts, life: 0.2, seed: Math.random() * 100 });
           G.audio.sfx('zap');
         } else t.chain = 0.2;
       }
     }
-    // Морские звёзды
+    // Морские звёзды (+ «Звездопад»)
     L = w.star;
     if (L > 0) {
       t.star -= dt;
       if (t.star <= 0) {
         if (nearest(P.x, P.y, 620)) {
-          t.star = (2.7 - 0.22 * L) * P.cdMul; n = 1 + (L / 2 | 0);
+          t.star = (2.7 - 0.22 * L) * P.cdMul * (P.evo.rain ? 0.7 : 1); n = 1 + (L / 2 | 0) + (P.evo.rain ? 2 : 0);
           for (i = 0; i < n; i++) {
             a = Math.random() * TAU;
-            shots.push({ k: 's', x: P.x, y: P.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, r: 9, dmg: 20 + 9 * L, life: 3, tg: null, tt: 0, aoe: 52 + 6 * L, rot: 0 });
+            shots.push({ k: 's', x: P.x, y: P.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, r: 9, dmg: (20 + 9 * L) * (P.evo.rain ? 1.2 : 1), life: 3, tg: null, tt: 0, aoe: 52 + 6 * L + (P.evo.rain ? 20 : 0), rot: 0 });
           }
         } else t.star = 0.3;
       }
     }
-    // Луч маяка
+    // Луч маяка (+ «Двойной маяк»)
     L = w.beam;
     if (L > 0) {
-      P.beamA += dt * (1.9 + 0.1 * L); t.beam -= dt;
+      P.beamA += dt * (1.9 + 0.1 * L + (P.evo.twin ? 0.5 : 0)); t.beam -= dt;
       if (t.beam <= 0) {
-        t.beam = 0.14; len = beamLen(L); dmg = 9 + 5 * L; n = L >= 4 ? 2 : 1;
+        t.beam = 0.14; len = beamLen(L) * (P.evo.twin ? 1.2 : 1); dmg = (9 + 5 * L) * (P.evo.twin ? 1.15 : 1); n = (L >= 4 || P.evo.twin) ? 2 : 1;
+        if (P.evo.twin && L >= 4) n = 3;
         for (b = 0; b < n; b++) {
-          ca = Math.cos(P.beamA + b * PI); sa = Math.sin(P.beamA + b * PI);
+          ca = Math.cos(P.beamA + b * (PI / Math.max(1, n - 1 || 1))); sa = Math.sin(P.beamA + b * (PI / Math.max(1, n - 1 || 1)));
+          if (n === 2) { ca = Math.cos(P.beamA + b * PI); sa = Math.sin(P.beamA + b * PI); }
           for (i = 0; i < enemies.length; i++) {
             e = enemies[i]; if (e.dead || e.inv) continue;
             dx = e.x - P.x; dy = e.y - P.y; along = dx * ca + dy * sa;
@@ -724,6 +874,10 @@
     else if (p.k === 'pearl') { v = p.val * P.greed; run.pearls += v; G.audio.sfx('pearl'); }
     else if (p.k === 'heart') { P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.25); addText(P.x, P.y - 26, '+' + Math.round(P.maxHp * 0.25), '#7dffb0', 16); G.audio.sfx('heal'); }
     else if (p.k === 'magnet') { for (i = 0; i < pickups.length; i++) pickups[i].at = true; G.audio.sfx('pearl'); ring(P.x, P.y, 10, 300, 0.5, '130,230,255', 4); }
+    else if (p.k === 'chest') {
+      run.chests++; G.audio.sfx('chest');
+      pendingChest = { big: !!p.val, x: p.x, y: p.y };
+    }
   }
   function updatePickups(dt) {
     var i, p, dx, dy, d2, d, m2 = P.magnet * P.magnet, kd = Math.max(0, 1 - dt * 5);
@@ -754,6 +908,7 @@
     for (i = bolts.length - 1; i >= 0; i--) { bolts[i].life -= dt; if (bolts[i].life <= 0) bolts.splice(i, 1); }
     if (cam.shake > 0) cam.shake = Math.max(0, cam.shake - dt * 30);
     if (hurtFlash > 0) hurtFlash -= dt;
+    if (levelFlash > 0) levelFlash -= dt;
     if (fade > 0) fade -= dt * 1.2;
   }
   function sweep() {
@@ -763,18 +918,26 @@
   }
 
   game.update = function (dt) {
+    if (hitStop > 0) { hitStop -= dt; updateFx(dt); return; }
     time += dt; run.time += dt;
     updatePlayer(dt);
     updateWave(dt);
     buildGrid();
-    updateEnemies(dt);
-    updateWeapons(dt);
-    updateShots(dt);
-    updateBullets(dt);
+    if (!tut.active || tut.step >= 1) {
+      updateEnemies(dt);
+      updateWeapons(dt);
+      updateShots(dt);
+      updateBullets(dt);
+    }
     updatePickups(dt);
     ambient(dt);
     updateFx(dt);
     sweep();
+    if (pendingChest && !run.over) {
+      var chest = pendingChest; pendingChest = null;
+      game.openChest(chest.big);
+      return;
+    }
     if (pendingLv > 0 && !run.over) {
       pendingLv--;
       var ch = game.rollChoices();
@@ -783,6 +946,7 @@
     }
   };
   game.pending = function () { return pendingLv; };
+  game.combo = function () { return P ? P.combo : 0; };
   /* Простейший «автопилот» для автотестов баланса: уходит от врагов и снарядов, подбирает искры. */
   game._botThreat = function () {
     var x = 0, y = 0, near = 999, i, e, dx, dy, d, w, best = null, bd = 1e9;
@@ -919,8 +1083,12 @@
     // предметы
     for (i = 0; i < pickups.length; i++) {
       p = pickups[i]; if (!vis(p.x, p.y, 20)) continue;
-      s = p.k === 'xp' ? A.xp[p.val < 4 ? 0 : p.val < 12 ? 1 : 2] : p.k === 'pearl' ? A.pearl : p.k === 'heart' ? A.heart : A.magnet;
-      tf(p.x, p.y + Math.sin(time * 4 + p.ph) * 2, 1, 1); img(s);
+      s = p.k === 'xp' ? A.xp[p.val < 4 ? 0 : p.val < 12 ? 1 : 2]
+        : p.k === 'pearl' ? A.pearl
+        : p.k === 'heart' ? A.heart
+        : p.k === 'chest' ? (A.chest || A.pearl)
+        : A.magnet;
+      tf(p.x, p.y + Math.sin(time * 4 + p.ph) * 2, p.k === 'chest' ? (p.val ? 1.35 : 1.05) : 1, 1); img(s);
     }
   }
   function drawShots() {
@@ -1019,6 +1187,7 @@
     c.globalAlpha = biome.vig; c.drawImage(A.vignette, 0, 0, W, H);
     if (P && wave.state !== 'menu' && P.hp < P.maxHp * 0.3 && !run.over) { c.globalAlpha = 0.3 + 0.15 * Math.sin(time * 6); c.drawImage(A.vignetteRed, 0, 0, W, H); }
     if (hurtFlash > 0) { c.globalAlpha = Math.min(1, hurtFlash * 2.6); c.drawImage(A.vignetteRed, 0, 0, W, H); }
+    if (levelFlash > 0) { c.globalAlpha = Math.min(0.35, levelFlash); c.fillStyle = '#fff6b0'; c.fillRect(0, 0, W, H); }
     if (fade > 0) { c.globalAlpha = Math.min(1, fade); c.fillStyle = '#dff6ff'; c.fillRect(0, 0, W, H); }
     c.globalAlpha = 1;
     // виртуальный джойстик

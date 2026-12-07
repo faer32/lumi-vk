@@ -83,7 +83,11 @@
     buy: [80, function () { tone(988, 0, 0.08, 'triangle', 0.1); tone(1319, 0, 0.2, 'triangle', 0.1, 0.07); }],
     deny: [120, function () { tone(196, 150, 0.16, 'square', 0.05); }],
     lose: [500, function () { [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0, 0.4, 'triangle', 0.11, i * 0.16); }); }],
-    win: [500, function () { [523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0, 0.45, 'triangle', 0.11, i * 0.12); }); }]
+    win: [500, function () { [523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0, 0.45, 'triangle', 0.11, i * 0.12); }); }],
+    chest: [180, function () { tone(392, 0, 0.1, 'triangle', 0.1); tone(523, 0, 0.12, 'triangle', 0.1, 0.08); tone(784, 0, 0.22, 'triangle', 0.12, 0.16); }],
+    claim: [120, function () { tone(660, 0, 0.08, 'sine', 0.1); tone(880, 0, 0.12, 'sine', 0.1, 0.06); tone(1175, 0, 0.18, 'triangle', 0.1, 0.12); }],
+    unlock: [250, function () { [523, 659, 784, 988, 1319].forEach(function (f, i) { tone(f, 0, 0.28, 'triangle', 0.1, i * 0.06); }); }],
+    combo: [90, function () { tone(880 + Math.random() * 200, 0, 0.1, 'triangle', 0.08); tone(1320, 0, 0.14, 'sine', 0.07, 0.05); }]
   };
 
   Au.sfx = function (name) {

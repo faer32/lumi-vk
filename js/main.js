@@ -4,11 +4,10 @@
   var G = window.G, t = G.t, ui = G.ui, game = G.game, audio = G.audio, platform = G.platform;
   var $ = ui.$;
   var canvas = $('game');
-  var flow = G.flow = { state: 'boot', helpBack: 'menu', earned: 0, doubled: false };
+  var flow = G.flow = { state: 'boot', helpBack: 'menu', earned: 0, doubled: false, pickZone: 0, afterUnlock: null, lastShareWave: 0 };
   var input = G.input = { mx: 0, my: 0, dash: false, joy: { on: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 } };
   var keys = {};
 
-  /* ---------- Состояния ---------- */
   function syncGameplay() { platform.gameplay(flow.state === 'playing' && !G.sys.blocked()); }
   function setState(s) {
     flow.state = s;
@@ -18,7 +17,6 @@
   }
   flow.set = setState;
 
-  /* Пауза и звук при рекламе, уходе со вкладки и потере фокуса (пп. 1.3, 4.7). */
   G.onSysChange = function (reason, on) {
     if (on && (reason === 'hidden' || reason === 'blur') && flow.state === 'playing') setState('paused');
     audio.apply();
@@ -31,66 +29,143 @@
     audio.intensity(0);
     setState('menu');
   }
-  function startRun() {
+  function startRun(zone) {
     ui.clearHints();
-    game.newRun(G.save.hero);
+    flow.pickZone = zone || 0;
+    game.newRun(G.save.hero, flow.pickZone);
     flow.doubled = false;
     setState('playing');
-    if (G.save.runs < 3) ui.hint(platform.isMobile ? t('hintMobile') : t('hintPc'), 7000);
+    if (game.tut && game.tut.active) ui.hint(platform.isMobile ? t('tutMoveMobile') : t('tutMovePc'), 10000);
+    else if (G.save.runs < 3) ui.hint(platform.isMobile ? t('hintMobile') : t('hintPc'), 7000);
   }
   function play() {
     if (!G.save.intro) { setState('intro'); return; }
-    startRun();
+    if ((G.save.zone || 0) > 0) setState('zones');
+    else startRun(0);
   }
   function finishRun() {
     var r = game.run, P = game.P, s = G.save, wave = game.wave.n;
     var earned = Math.floor(r.pearls), best = wave > s.best;
+    var unlocks, notes = [], beforeClaimed, q, i, tier, claimed;
     flow.earned = earned;
+    r.wave = wave;
     s.pearls += earned; s.kills += r.kills; s.runs++;
     if (best) s.best = wave;
+    unlocks = G.progress.applyRun(s, r).concat(flow.pendingUnlocks || []);
+    flow.pendingUnlocks = [];
+    // убрать дубликаты открытий
+    (function () {
+      var seen = {}, out = [], j, u, key;
+      for (j = 0; j < unlocks.length; j++) {
+        u = unlocks[j]; key = u.kind + ':' + u.id;
+        if (!seen[key]) { seen[key] = 1; out.push(u); }
+      }
+      unlocks = out;
+    })();
+    for (i = 0; i < G.QUESTS.length; i++) {
+      q = G.QUESTS[i];
+      claimed = s.claimed[q.id] || 0;
+      tier = G.progress.questTier(s, q);
+      if (tier > claimed) notes.push(t('q_' + q.id) + ' (' + claimed + '→' + tier + ')');
+    }
     G.persist();
     if (best) platform.submitScore(wave);
-    ui.results({ wave: wave, kills: r.kills, time: r.time, level: P.level, pearls: earned, best: best });
+    flow.lastShareWave = wave;
+    ui.results({
+      wave: wave, kills: r.kills, time: r.time, level: P.level, pearls: earned, best: best,
+      unlocks: unlocks, questNotes: notes.slice(0, 4)
+    });
     audio.sfx('lose'); audio.intensity(0);
     setState('results');
+    // показать открытия по очереди после итогов — игрок увидит их в списке
   }
 
   /* ---------- События игры ---------- */
   game.cb.levelUp = function (choices) {
     audio.sfx('level');
     ui.cards(choices, function (id) {
-      if (flow.state !== 'levelup') return;
+      if (flow.state !== 'levelup' && flow.state !== 'chest') return;
       audio.sfx('click');
       game.applyUpgrade(id);
+      game.tutPick();
       setState('playing');
     });
     setState('levelup');
+  };
+  game.cb.chestPick = function (choices, pearls, big) {
+    audio.sfx('chest');
+    ui.cards(choices, function (id) {
+      if (flow.state !== 'chest' && flow.state !== 'levelup') return;
+      audio.sfx('click');
+      game.applyUpgrade(id);
+      setState('playing');
+    }, t(big ? 'chestBig' : 'chestSmall'), t('chestBonus', pearls));
+    setState('chest');
+  };
+  game.cb.chestEvo = function (evo) {
+    audio.sfx('unlock');
+    game.applyEvo(evo.id);
+    ui.showUnlock('evo', evo.id, function () { setState('playing'); });
+    setState('unlock');
   };
   game.cb.waveStart = function (n, bossIdx, zone) {
     if (bossIdx >= 0) ui.banner(t('bossWarn'), t('boss' + bossIdx), true, 2600);
     else ui.banner(t('wave', n), zone >= 0 ? t('zone' + zone) : '', false, 2000);
   };
   game.cb.waveClear = function (n, bonus, clean) { if (clean) ui.banner(t('waveClear'), t('bonus', bonus), false, 2200); };
-  game.cb.zoneClear = function (zone, nextZone) { ui.zone(nextZone); audio.sfx('win'); setState('zone'); };
-  game.cb.victory = function () { audio.sfx('win'); setState('victory'); };
+  game.cb.zoneClear = function (zone, nextZone) {
+    var s = G.save, unlocks = [];
+    if (game.run) game.run.clearedZone = Math.max(game.run.clearedZone, zone);
+    // открываем прогресс сразу после стража, чтобы меню и выбор зоны обновились
+    if (nextZone > (s.zone || 0)) {
+      s.zone = nextZone;
+      unlocks.push({ kind: 'zone', id: nextZone });
+    }
+    if (zone >= 0 && !s.weapons.star) { s.weapons.star = 1; unlocks.push({ kind: 'weapon', id: 'star' }); }
+    if (zone >= 1 && !s.weapons.beam) { s.weapons.beam = 1; unlocks.push({ kind: 'weapon', id: 'beam' }); }
+    if (zone >= 0 && !s.heroes.bronya) { s.heroes.bronya = 1; unlocks.push({ kind: 'hero', id: 'bronya' }); }
+    if (zone >= 2 && !s.heroes.iskra) { s.heroes.iskra = 1; unlocks.push({ kind: 'hero', id: 'iskra' }); }
+    G.persist();
+    flow.pendingUnlocks = (flow.pendingUnlocks || []).concat(unlocks);
+    ui.zone(nextZone); audio.sfx('win'); setState('zone');
+  };
+  game.cb.victory = function () {
+    var s = G.save;
+    if ((s.zone || 0) < 3) s.zone = 3;
+    if (!s.weapons.beam) s.weapons.beam = 1;
+    if (!s.heroes.iskra) s.heroes.iskra = 1;
+    G.persist();
+    audio.sfx('win'); setState('victory');
+  };
   game.cb.death = function () {
     if (!game.run.revived) setState('revive'); else finishRun();
+  };
+  game.cb.tut = function (step) {
+    if (step === 1) ui.hint(t('tutShoot'), 6000);
+    else if (step === 2) ui.hint(t('tutXp'), 6000);
+    else if (step === 3) ui.hint(t('tutLevel'), 5000);
+    else if (step === 4) ui.hint(t('tutDash'), 8000);
+    else if (step === 5) ui.hint(t('tutDone'), 4000);
   };
 
   /* ---------- Кнопки ---------- */
   function on(id, fn) {
-    $(id).addEventListener('click', function () { audio.unlock(); audio.sfx('click'); fn(); });
+    var n = $(id); if (!n) return;
+    n.addEventListener('click', function () { audio.unlock(); audio.sfx('click'); fn(); });
   }
   function toggle(key) { G.save[key] = G.save[key] ? 0 : 1; G.persist(); audio.apply(); ui.refreshMenu(); }
   function openHelp() { flow.helpBack = flow.state; setState('help'); }
 
   on('btnPlay', play);
-  on('btnIntroGo', function () { G.save.intro = 1; G.persist(); startRun(); });
+  on('btnIntroGo', function () { G.save.intro = 1; G.persist(); startRun(0); });
   on('btnShop', function () { setState('shop'); });
+  on('btnQuests', function () { setState('quests'); });
   on('btnHeroes', function () { setState('heroes'); });
   on('btnHelp', openHelp); on('btnHelp2', openHelp);
-  on('btnShopBack', function () { setState('menu'); });
+  on('btnShopBack', function () { setState(flow.shopBack || 'menu'); flow.shopBack = 'menu'; });
   on('btnHeroesBack', function () { setState('menu'); });
+  on('btnQuestsBack', function () { setState('menu'); });
+  on('btnZonesBack', function () { setState('menu'); });
   on('btnHelpBack', function () { setState(flow.helpBack); });
   on('btnSfx', function () { toggle('sfx'); }); on('btnSfx2', function () { toggle('sfx'); });
   on('btnMusic', function () { toggle('music'); }); on('btnMusic2', function () { toggle('music'); });
@@ -103,11 +178,15 @@
   on('btnResume', function () { setState('playing'); });
   on('btnQuit', function () { finishRun(); });
   on('btnZoneNext', function () {
-    // логическая пауза между зонами — здесь уместна полноэкранная реклама
     platform.interstitial(function () { game.nextWave(false); setState('playing'); });
   });
+  on('btnZoneMenu', function () { finishRun(); });
+  on('btnVictoryMenu', function () { finishRun(); });
   on('btnEndless', function () {
-    platform.interstitial(function () { game.nextWave(true); setState('playing'); });
+    platform.interstitial(function () {
+      game.run.endless = true;
+      game.nextWave(true); setState('playing');
+    });
   });
   on('btnFinish', finishRun);
   on('btnRevive', function () {
@@ -127,23 +206,31 @@
       ui.doubled(flow.earned * 2); audio.sfx('buy');
     }, function () { $('btnDouble').disabled = false; });
   });
-  on('btnAgain', function () { platform.interstitial(startRun); });
+  on('btnAgain', function () {
+    platform.interstitial(function () {
+      if ((G.save.zone || 0) > 0) setState('zones');
+      else startRun(0);
+    });
+  });
   on('btnMenu', function () { platform.interstitial(showMenu); });
+  on('btnResShop', function () { flow.shopBack = 'results'; setState('shop'); });
+  on('btnShare', function () {
+    platform.share(t('shareText', flow.lastShareWave || G.save.best));
+  });
+  on('btnInvite', function () { platform.invite(); });
   ui.onHero = function (id) { if (flow.state === 'heroes') game.menuScene(id); };
+  ui.onZone = function (z) { startRun(z); };
 
-  // Рывок: отдельная кнопка на сенсорных экранах
   $('btnDash').addEventListener('pointerdown', function (e) {
     e.preventDefault(); e.stopPropagation();
     if (flow.state === 'playing') input.dash = true;
   });
 
-  // После клика мышью снимаем фокус с кнопки, чтобы «Пробел» не нажимал её повторно.
   document.addEventListener('click', function (e) {
     var a = document.activeElement;
     if (e.detail > 0 && a && a !== document.body && a.blur) a.blur();
   });
 
-  /* ---------- Клавиатура (по кодам клавиш — не зависит от раскладки) ---------- */
   var MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
   function focusMove(dir) {
     var scr = ui.topScreen(); if (!scr) return;
@@ -164,12 +251,12 @@
       else if (code === 'Escape' || code === 'KeyP') setState('paused');
       return;
     }
-    if (s === 'levelup' && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Numpad1' || code === 'Numpad2' || code === 'Numpad3')) {
+    if ((s === 'levelup' || s === 'chest') && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Numpad1' || code === 'Numpad2' || code === 'Numpad3')) {
       ui.pickCard(parseInt(code.slice(-1), 10) - 1); return;
     }
     if (code === 'Escape' || code === 'KeyP') {
       if (s === 'paused') setState('playing');
-      else if (s === 'shop' || s === 'heroes') setState('menu');
+      else if (s === 'shop' || s === 'heroes' || s === 'quests' || s === 'zones') setState('menu');
       else if (s === 'help') setState(flow.helpBack);
       return;
     }
@@ -178,7 +265,6 @@
   });
   window.addEventListener('keyup', function (e) { keys[e.code] = false; });
 
-  /* ---------- Мышь и касания: плавающий джойстик ---------- */
   var JR = 54;
   canvas.addEventListener('pointerdown', function (e) {
     audio.unlock();
@@ -200,7 +286,6 @@
   canvas.addEventListener('pointerup', joyEnd);
   canvas.addEventListener('pointercancel', joyEnd);
   canvas.addEventListener('lostpointercapture', joyEnd);
-  // Любое действие игрока означает, что фокус у игры: снимаем блокировку «blur».
   document.addEventListener('pointerdown', function (e) {
     G.sys.block('blur', false); audio.unlock();
     if (e.pointerType === 'touch' && !platform.isMobile) { platform.isMobile = true; document.body.classList.add('touch'); }
@@ -221,7 +306,6 @@
     input.mx = x; input.my = y;
   }
 
-  /* ---------- Запреты браузерных жестов (пп. 1.6.1.8, 1.6.2.7, 1.10.2) ---------- */
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   document.addEventListener('selectstart', function (e) { e.preventDefault(); });
   document.addEventListener('dragstart', function (e) { e.preventDefault(); });
@@ -232,7 +316,6 @@
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
 
-  /* ---------- Вкладка, фокус, размер окна ---------- */
   document.addEventListener('visibilitychange', function () { G.sys.block('hidden', document.hidden); });
   window.addEventListener('pagehide', function () { G.sys.block('hidden', true); });
   window.addEventListener('pageshow', function () { G.sys.block('hidden', document.hidden); });
@@ -242,13 +325,12 @@
   function resize() {
     var w = window.innerWidth, h = window.innerHeight;
     if (!w || !h) return;
-    document.documentElement.style.fontSize = Math.max(12, Math.min(20, Math.min(w / 24, h / 30))) + 'px';
+    document.documentElement.style.fontSize = Math.max(14, Math.min(20, Math.min(w / 24, h / 30))) + 'px';
     game.resize();
   }
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', function () { setTimeout(resize, 120); });
 
-  /* ---------- Главный цикл ---------- */
   var last = 0;
   function frame(now) {
     requestAnimationFrame(frame);
@@ -257,15 +339,15 @@
     if (!(raw > 0) || document.hidden || s === 'boot') return;
     if (!G.sys.blocked()) {
       if (s === 'playing') { readInput(); game.update(dt); game.perf(raw); }
-      else if (s === 'menu' || s === 'shop' || s === 'heroes' || s === 'help' || s === 'intro') game.menuUpdate(dt);
+      else if (s === 'menu' || s === 'shop' || s === 'heroes' || s === 'help' || s === 'intro' || s === 'zones' || s === 'quests') game.menuUpdate(dt);
     }
     game.render();
     if (s !== 'menu' && s !== 'results') ui.hud();
   }
 
-  /* ---------- Загрузка ---------- */
   function boot() {
-    var sdk = platform.init();          // SDK грузится параллельно с подготовкой графики
+    if (G.progress) G.progress.migrate(G.save);
+    var sdk = platform.init();
     G.art.init();
     game.init(canvas);
     resize();
@@ -274,13 +356,12 @@
       ui.init();
       showMenu();
       requestAnimationFrame(function (now) { last = now; requestAnimationFrame(frame); });
-      platform.ready();                 // Game Ready: меню на экране, можно играть
+      platform.ready();
     });
   }
   G.onLateSdk = function () {
     if (!G.save.lang) { G.setLang(G.pickLang(platform.lang)); ui.applyLang(); }
   };
-  // Для автотестов и отладки
   G.debug = { startRun: startRun, finishRun: finishRun, showMenu: showMenu, setState: setState };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

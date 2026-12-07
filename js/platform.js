@@ -23,10 +23,19 @@
   /* ---------- Сохранение ---------- */
   function defaults() {
     return {
-      v: 1, ts: 0, pearls: 0, best: 0, kills: 0, runs: 0,
+      v: 2, ts: 0, pearls: 0, best: 0, kills: 0, runs: 0, zone: 0, tut: 0,
+      seenHeroes: 0, seenQuests: 0, intro: 0,
       meta: { hp: 0, dmg: 0, spd: 0, mag: 0, greed: 0, xp: 0 },
       heroes: { lumi: 1 }, hero: 'lumi',
-      sfx: 1, music: 1, lang: '', intro: 0
+      weapons: { bubble: 1, orbs: 1, nova: 1, chain: 1, star: 0, beam: 0 },
+      stats: {
+        kills: 0, bosses: { 0: 0, 1: 0, 2: 0, 3: 0 },
+        maxLevel: 1, evo: 0, noHitBoss: 0, zoneByHero: {},
+        pearlsEarned: 0, chests: 0, dashes: 0, revives: 0, endless: 0, maxCombo: 0
+      },
+      quests: {}, claimed: {},
+      daily: { day: '', ids: [], prog: [0, 0, 0], claimed: [0, 0, 0], bonus: 0 },
+      sfx: 1, music: 1, lang: ''
     };
   }
   function merge(d) {
@@ -34,9 +43,17 @@
     if (!d || typeof d !== 'object') return s;
     for (k in s) {
       if (d[k] === undefined || d[k] === null) continue;
-      if (typeof s[k] === 'object') { for (j in d[k]) s[k][j] = d[k][j]; }
-      else if (typeof d[k] === typeof s[k]) s[k] = d[k];
+      if (typeof s[k] === 'object' && !Array.isArray(s[k])) {
+        if (typeof d[k] !== 'object' || !d[k]) continue;
+        for (j in d[k]) s[k][j] = d[k][j];
+      } else if (typeof d[k] === typeof s[k] || (typeof s[k] === 'number' && typeof d[k] === 'number')) {
+        s[k] = d[k];
+      }
     }
+    // поля, которых не было в defaults старых сейвов, но они лежат в корне
+    if (d.v) s.v = d.v;
+    if (G.progress && G.progress.migrate) G.progress.migrate(s);
+    else s.v = Math.max(s.v || 1, 2);
     return s;
   }
   function readLocal() {
@@ -48,6 +65,7 @@
   }
 
   G.save = merge(readLocal());
+  if (G.progress && G.progress.migrate) G.progress.migrate(G.save);
 
   var cloudTimer = 0;
   G.persist = function () {
@@ -207,5 +225,20 @@
         if (ok) return y.leaderboards.setScore(LEADERBOARD, score);
       }).catch(function () {});
     } catch (e) { /* лидерборд не настроен */ }
+  };
+
+  /* Социальные механики ВК (без наград — п. 2.6.2). На других площадках — no-op. */
+  P.canSocial = function () {
+    return !!(window.vkBridge && window.__GP__ === 'vk');
+  };
+  P.share = function (message) {
+    if (!P.canSocial()) return Promise.resolve(false);
+    return window.vkBridge.send('VKWebAppShowWallPostBox', { message: message || '' })
+      .then(function () { return true; }).catch(function () { return false; });
+  };
+  P.invite = function () {
+    if (!P.canSocial()) return Promise.resolve(false);
+    return window.vkBridge.send('VKWebAppShowInviteBox', {})
+      .then(function () { return true; }).catch(function () { return false; });
   };
 })();

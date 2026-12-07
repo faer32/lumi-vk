@@ -31,6 +31,7 @@
       <div class="hud-c">
         <div id="waveTxt" class="wave-txt"></div>
         <div class="bar wv"><i id="waveFill"></i></div>
+        <div id="comboTxt" class="combo"></div>
       </div>
       <div class="hud-r">
         <div class="pearls"><i class="pearl"></i><b id="hudPearls">0</b></div>
@@ -48,14 +49,21 @@
     <div class="menu-box">
       <h1 class="logo"><span id="logoA"></span><small id="logoB"></small></h1>
       <p class="tag" data-t="tagline"></p>
+      <div class="reef" id="reefBar">
+        <span id="reefLabel"></span>
+        <div class="reef-dots" id="reefDots"></div>
+      </div>
       <button class="btn big" id="btnPlay" data-t="play"></button>
       <div class="row">
-        <button class="btn sec" id="btnShop" data-t="upgrades"></button>
-        <button class="btn sec" id="btnHeroes" data-t="heroes"></button>
+        <button class="btn sec badge-wrap" id="btnShop"><span data-t="upgrades"></span><i class="dot" id="dotShop"></i></button>
+        <button class="btn sec badge-wrap" id="btnQuests" style="display:none"><span data-t="quests"></span><i class="dot" id="dotQuests"></i></button>
       </div>
+      <button class="btn sec badge-wrap" id="btnHeroes" style="display:none"><span data-t="heroes"></span><i class="dot" id="dotHeroes"></i></button>
       <button class="btn ghost" id="btnHelp" data-t="howto"></button>
+      <button class="btn ghost" id="btnInvite" style="display:none" data-t="invite"></button>
       <div class="menu-stats">
         <span id="menuBest"></span>
+        <span id="menuDaily"></span>
         <span class="pearls"><i class="pearl"></i><b id="menuPearls">0</b></span>
       </div>
     </div>
@@ -66,13 +74,22 @@
     </div>
   </div>
 
+  <!-- Выбор зоны -->
+  <div id="scr-zones" class="screen dim">
+    <div class="panel wide">
+      <h2 data-t="zonePickTitle"></h2>
+      <p class="sub" data-t="zonePickHint"></p>
+      <div id="zoneList" class="zones"></div>
+      <button class="btn sec" id="btnZonesBack" data-t="back"></button>
+    </div>
+  </div>
+
   <!-- Вступление -->
   <div id="scr-intro" class="screen dim">
     <div class="panel narrow">
       <h2 data-t="introTitle"></h2>
       <p class="story" data-t="intro1"></p>
       <p class="story" data-t="intro2"></p>
-      <p class="story" data-t="intro3"></p>
       <button class="btn big" id="btnIntroGo" data-t="start"></button>
     </div>
   </div>
@@ -87,6 +104,21 @@
       <p class="sub" data-t="shopHint"></p>
       <div id="shopList" class="list scroll"></div>
       <button class="btn sec" id="btnShopBack" data-t="back"></button>
+    </div>
+  </div>
+
+  <!-- Задания -->
+  <div id="scr-quests" class="screen dim">
+    <div class="panel wide">
+      <div class="panel-head">
+        <h2 data-t="questsTitle"></h2>
+        <span class="pearls"><i class="pearl"></i><b id="questPearls">0</b></span>
+      </div>
+      <h3 class="sec-title" data-t="dailyTitle"></h3>
+      <div id="dailyList" class="list scroll short"></div>
+      <h3 class="sec-title" data-t="achTitle"></h3>
+      <div id="questList" class="list scroll"></div>
+      <button class="btn sec" id="btnQuestsBack" data-t="back"></button>
     </div>
   </div>
 
@@ -133,9 +165,19 @@
   <!-- Новый уровень -->
   <div id="scr-levelup" class="screen dim">
     <div class="lvl-box">
-      <h2 class="glow" data-t="levelup"></h2>
-      <p class="sub" data-t="choose"></p>
+      <h2 class="glow" id="lvlTitle" data-t="levelup"></h2>
+      <p class="sub" id="lvlSub" data-t="choose"></p>
       <div id="cards" class="cards"></div>
+    </div>
+  </div>
+
+  <!-- Эволюция / открытие -->
+  <div id="scr-unlock" class="screen dim">
+    <div class="panel narrow">
+      <h2 class="glow" id="unlockTitle"></h2>
+      <div id="unlockIcon" class="unlock-ico"></div>
+      <p class="story" id="unlockText"></p>
+      <button class="btn big" id="btnUnlockOk" data-t="next"></button>
     </div>
   </div>
 
@@ -146,6 +188,7 @@
       <p class="story" data-t="zoneText"></p>
       <p class="zone-next" id="zoneNext"></p>
       <button class="btn big" id="btnZoneNext" data-t="next"></button>
+      <button class="btn ghost" id="btnZoneMenu" data-t="toMenu"></button>
     </div>
   </div>
 
@@ -171,8 +214,13 @@
         <div><span data-t="rLevel"></span><b id="resLevel"></b></div>
         <div class="hl"><span data-t="rPearls"></span><b><i class="pearl"></i><em id="resPearls"></em></b></div>
       </div>
+      <div id="resUnlocks" class="res-list"></div>
+      <div id="resQuests" class="res-list"></div>
+      <div id="resGoal" class="res-goal"></div>
       <button class="btn ad" id="btnDouble"><i class="ad-ico"></i><span data-t="doubleBtn"></span></button>
+      <button class="btn sec" id="btnResShop" style="display:none" data-t="goUpgrade"></button>
       <button class="btn big" id="btnAgain" data-t="again"></button>
+      <button class="btn ghost" id="btnShare" style="display:none" data-t="share"></button>
       <button class="btn ghost" id="btnMenu" data-t="toMenu"></button>
     </div>
   </div>
@@ -184,12 +232,14 @@
       <p class="story" data-t="victoryText"></p>
       <button class="btn big" id="btnEndless" data-t="endless"></button>
       <button class="btn ghost" id="btnFinish" data-t="finish"></button>
+      <button class="btn ghost" id="btnVictoryMenu" data-t="toMenu"></button>
     </div>
   </div>
 
 </div>
 
 <script src="js/i18n.js"></script>
+<script src="js/progress.js"></script>
 <script src="js/platform.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/art.js"></script>

@@ -649,8 +649,56 @@
       poly(x, [0, -23, 16, 0, 0, 23, -16, 0]); x.fillStyle = '#35b8ee'; x.fill();
       poly(x, [0, -23, 16, 0, 0, 0, -16, 0]); x.fillStyle = '#8ff0ff'; x.fill();
       x.fillStyle = '#fff'; circ(x, -4, -8, 2.6); x.fill();
+    },
+    foam: function (x) {
+      x.fillStyle = 'rgba(143,234,255,0.35)'; circ(x, -8, 4, 14); circ(x, 10, -2, 12); circ(x, 0, -10, 10); x.fill();
+      x.strokeStyle = '#8feaff'; x.lineWidth = 2.5; circ(x, -6, 2, 8); x.stroke(); circ(x, 8, -4, 7); x.stroke();
+    },
+    crown: function (x) {
+      x.fillStyle = '#ffe9f4'; circ(x, 0, 4, 14); x.fill();
+      x.fillStyle = '#ffd24d'; poly(x, [-16, 0, -10, -16, -4, -2, 0, -18, 4, -2, 10, -16, 16, 0]); x.fill();
+    },
+    supernova: function (x) {
+      x.strokeStyle = '#8feaff'; x.lineWidth = 3; circ(x, 0, 0, 20); x.stroke(); circ(x, 0, 0, 12); x.stroke();
+      x.fillStyle = '#fff'; circ(x, 0, 0, 5); x.fill();
+      for (var i = 0; i < 8; i++) { var a = i * Math.PI / 4; x.beginPath(); x.moveTo(Math.cos(a) * 14, Math.sin(a) * 14); x.lineTo(Math.cos(a) * 24, Math.sin(a) * 24); x.stroke(); }
+    },
+    storm: function (x) {
+      poly(x, [4, -24, -12, 3, -1, 3, -6, 24, 13, -5, 2, -5]); x.fillStyle = '#b98cff'; x.fill();
+      x.strokeStyle = '#ffe45c'; x.lineWidth = 2; x.beginPath(); x.moveTo(-18, -8); x.lineTo(-4, 4); x.lineTo(-14, 16); x.stroke();
+    },
+    rain: function (x) {
+      star(x, 5, 16, 7, -Math.PI / 2); x.fillStyle = '#ff9d4a'; x.fill();
+      x.fillStyle = '#ffe1b0'; star(x, 5, 8, 3.5, 0.4); x.fill();
+      x.save(); x.translate(14, -12); star(x, 5, 7, 3, 0.2); x.fillStyle = '#ff9d4a'; x.fill(); x.restore();
+    },
+    twin: function (x) {
+      x.fillStyle = '#fff6b0'; circ(x, -10, 0, 6); circ(x, 10, 0, 6); x.fill();
+      var g = x.createLinearGradient(0, -4, 24, 0); g.addColorStop(0, 'rgba(255,240,150,0.95)'); g.addColorStop(1, 'rgba(255,240,150,0.1)');
+      x.fillStyle = g; poly(x, [-2, -6, 24, -12, 24, 0, -2, 2]); x.fill();
+      x.fillStyle = g; poly(x, [-2, 2, 24, 0, 24, 12, -2, 6]); x.fill();
+    },
+    quest: function (x) {
+      x.fillStyle = '#ffd24d'; poly(x, [0, -22, 16, -8, 10, 20, -10, 20, -16, -8]); x.fill();
+      x.fillStyle = '#4a2c00'; circ(x, 0, -4, 4); x.fill();
+      x.fillRect(-2, 4, 4, 10);
+    },
+    zone: function (x) {
+      x.fillStyle = '#7fe6c0'; circ(x, 0, 6, 16); x.fill();
+      x.fillStyle = '#8feaff'; circ(x, 0, -6, 10); x.fill();
+      x.fillStyle = '#fff'; circ(x, -3, -9, 2.5); x.fill();
     }
   };
+  /* Сундук на карте */
+  (function () {
+    var c = document.createElement('canvas'); c.width = 48; c.height = 48;
+    var x = c.getContext('2d');
+    x.translate(24, 24);
+    x.fillStyle = '#c47a2a'; x.fillRect(-16, -6, 32, 20); x.fillStyle = '#e8a04a'; x.fillRect(-16, -14, 32, 10);
+    x.fillStyle = '#ffd24d'; x.fillRect(-3, -4, 6, 8); x.strokeStyle = '#6a3a12'; x.lineWidth = 2;
+    x.strokeRect(-16, -14, 32, 28); x.beginPath(); x.moveTo(-16, -4); x.lineTo(16, -4); x.stroke();
+    c.hw = 24; c.hh = 24; A.chest = c;
+  })();
   A.icon = function (id, px) {
     px = px || 96;
     var c = cv(px, px), x = c.getContext('2d');
